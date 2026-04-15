@@ -51,7 +51,10 @@ public class RdsLimiterAspect {
                     return call.proceed();
                 } catch (Throwable e) {
                     log.error("[RdsLimit]find error occur {} {}", e.getMessage(), ExceptionUtil.getMessage(e, 10));
-                    return rdsLimiter.errorBackCall(method, config, self, args);
+                    if (rdsLimiter.hasErrorBack(method, config)) {
+                        return rdsLimiter.errorBackCall(method, config, self, args);
+                    }
+                    throw e;
                 }
             } else {
                 //限流失败，走降级

@@ -45,7 +45,7 @@ public class FallbackQueue {
      * @param value 任务的详细信息
      */
     public boolean addFastQueue(String key, String value, int retryCount) {
-        return add(key, value, retryCount, TIME_BUCKETS_SHORT);
+        return add(key, value, retryCount, TIME_BUCKETS_SHORT, false);
     }
 
     /**
@@ -56,12 +56,28 @@ public class FallbackQueue {
      * @param value 任务的详细信息
      */
     public boolean addSlowQueue(String key, String value, int retryCount) {
-        return add(key, value, retryCount, TIME_BUCKETS_LONG);
+        return add(key, value, retryCount, TIME_BUCKETS_LONG, false);
     }
 
-    private boolean add(String key, String value, int retryCount, long[] timeBuckets) {
+    /**
+     * 向已存在的完整 fallback 队列 key 中追加任务。
+     * 用于重试场景，避免对完整 Redis key 再次拼接前缀。
+     */
+    public boolean addFastToExistingQueue(String fallbackKey, String value, int retryCount) {
+        return add(fallbackKey, value, retryCount, TIME_BUCKETS_SHORT, true);
+    }
+
+    /**
+     * 向已存在的完整 fallback 队列 key 中追加任务。
+     * 用于重试场景，避免对完整 Redis key 再次拼接前缀。
+     */
+    public boolean addSlowToExistingQueue(String fallbackKey, String value, int retryCount) {
+        return add(fallbackKey, value, retryCount, TIME_BUCKETS_LONG, true);
+    }
+
+    private boolean add(String key, String value, int retryCount, long[] timeBuckets, boolean fullKey) {
         try {
-            String fallbackKey = buildFallbackKey(key);
+            String fallbackKey = fullKey ? key : buildFallbackKey(key);
             //预期执行的时间 score
             long nextTime = System.currentTimeMillis() + RandomUtil.randomLong(500, 3000);
             if (retryCount < timeBuckets.length) {

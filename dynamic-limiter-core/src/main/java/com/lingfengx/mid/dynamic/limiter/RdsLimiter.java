@@ -215,6 +215,14 @@ public class RdsLimiter {
         return null;
     }
 
+    public boolean hasErrorBack(Method method, RdsLimitConfig config) {
+        RdsLimit rdsLimit = method.getAnnotation(RdsLimit.class);
+        if (config != null && StringUtils.hasLength(config.getErrorBack())) {
+            return true;
+        }
+        return rdsLimit != null && StringUtils.hasLength(rdsLimit.errorBack());
+    }
+
     private String getRealKey(RdsLimitConfig config, String key, Map<String, Object> params) {
         String dKey = null;
         if (config != null && config.dynamicKey() != null) {
@@ -373,12 +381,12 @@ public class RdsLimiter {
      */
     private Map<String, Object> parseKey(String key, Method method, Object[] args) {
         Map<String, Object> result = new LinkedHashMap<>(args.length);
+        result.put(KEY_DEFAULT_LIMIT_KEY, key);
         //解析出的tenantId和projectId字符串
         int sIdx = key.indexOf("(");
         int eIdx = key.indexOf(")");
-        if (sIdx < 0) {
+        if (sIdx < 0 || eIdx <= sIdx) {
             result.put(KEY_PREFIX, key);
-            result.put(KEY_DEFAULT_LIMIT_KEY, key);
             return result;
         }
         String prefix = sIdx > 0 ? key.substring(0, sIdx) : "";
@@ -390,6 +398,7 @@ public class RdsLimiter {
         //解析spel
         String[] params = parameterNameDiscoverer.getParameterNames(method);//解析参数名
         if (params == null || params.length == 0) {
+            result.put(KEY_PREFIX, prefix);
             return result;
         }
         EvaluationContext context = new StandardEvaluationContext();//el解析需要的上下文对象

@@ -9,14 +9,18 @@ import java.io.InputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.function.Function;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Redisson 执行器，替代 JedisInvoker
  */
 @Slf4j
 public class RedissonInvoker {
-    
+
+    private static final Map<String, String> SCRIPT_CONTENT_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, String> SCRIPT_SHA_ALIAS = new ConcurrentHashMap<>();
+
     private final RedissonClient redissonClient;
 
     public RedissonInvoker(RedissonClient redissonClient) {
@@ -36,12 +40,41 @@ public class RedissonInvoker {
      * @return 执行结果
      */
     public Object evalSha(String scriptSha, List<Object> keys, Object... args) {
+        String realSha = SCRIPT_SHA_ALIAS.getOrDefault(scriptSha, scriptSha);
         try {
             RScript script = redissonClient.getScript(StringCodec.INSTANCE);
-            return script.evalSha(RScript.Mode.READ_WRITE, scriptSha, RScript.ReturnType.VALUE, keys, args);
+            return script.evalSha(RScript.Mode.READ_WRITE, realSha, RScript.ReturnType.VALUE, keys, args);
         } catch (Exception e) {
-            log.error("evalSha error: {} {}", e.getMessage(), ExceptionUtil.getMessage(e, 10));
-            throw new RuntimeException(e);
+            log.warn("evalSha error, fallback to eval. sha:{} realSha:{} err:{}",
+                    scriptSha, realSha, e.getMessage());
+            String scriptContent = SCRIPT_CONTENT_CACHE.get(realSha);
+            if (scriptContent == null) {
+                scriptContent = SCRIPT_CONTENT_CACHE.get(scriptSha);
+            }
+            if (scriptContent == null) {
+                log.error("evalSha fallback failed, script content not found. sha:{} realSha:{}",
+                        scriptSha, realSha, e);
+                throw new RuntimeException(e);
+            }
+
+            RScript script = redissonClient.getScript(StringCodec.INSTANCE);
+            try {
+                Object evalResult = script.eval(RScript.Mode.READ_WRITE, scriptContent, RScript.ReturnType.VALUE, keys, args);
+                String newSha = script.scriptLoad(scriptContent);
+                SCRIPT_CONTENT_CACHE.put(newSha, scriptContent);
+                SCRIPT_SHA_ALIAS.put(scriptSha, newSha);
+                SCRIPT_SHA_ALIAS.put(realSha, newSha);
+                try {
+                    return script.evalSha(RScript.Mode.READ_WRITE, newSha, RScript.ReturnType.VALUE, keys, args);
+                } catch (Exception retryEx) {
+                    log.warn("evalSha retry after scriptLoad failed, use eval result instead. newSha:{} err:{}",
+                            newSha, retryEx.getMessage());
+                    return evalResult;
+                }
+            } catch (Exception fallbackEx) {
+                log.error("evalSha fallback error: {} {}", fallbackEx.getMessage(), ExceptionUtil.getMessage(fallbackEx, 10));
+                throw new RuntimeException(fallbackEx);
+            }
         }
     }
 
@@ -64,7 +97,11 @@ public class RedissonInvoker {
                         builder.append(new String(buffer, 0, read, StandardCharsets.UTF_8));
                     }
                     RScript script = redissonClient.getScript(StringCodec.INSTANCE);
-                    return script.scriptLoad(builder.toString());
+                    String scriptContent = builder.toString();
+                    String sha = script.scriptLoad(scriptContent);
+                    SCRIPT_CONTENT_CACHE.put(sha, scriptContent);
+                    SCRIPT_SHA_ALIAS.put(sha, sha);
+                    return sha;
                 }
             }
         } catch (Exception e) {

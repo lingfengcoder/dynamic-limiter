@@ -181,9 +181,9 @@ public class RdsScheduler {
         boolean addOK;
         //获取限流配置
         if (rdsLimit.enableFastRetryQueue()) {
-            addOK = fallbackQueue.addFastQueue(fallbackQueueName, JSON.toJSONString(maa), maa.getLimitedRetryCount());
+            addOK = fallbackQueue.addFastToExistingQueue(fallbackQueueName, JSON.toJSONString(maa), maa.getLimitedRetryCount());
         } else {
-            addOK = fallbackQueue.addSlowQueue(fallbackQueueName, JSON.toJSONString(maa), maa.getLimitedRetryCount());
+            addOK = fallbackQueue.addSlowToExistingQueue(fallbackQueueName, JSON.toJSONString(maa), maa.getLimitedRetryCount());
         }
         if (addOK) {
             //删除以前的记录
